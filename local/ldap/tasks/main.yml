@@ -1,0 +1,110 @@
+---
+## Ce block permet de ne répéter qu'une seule fois l'instruction run_once.
+## Si on configure un cluster, certaines tâches ne sont à exécuter que sur un seul noeud
+
+- name: Exécution des tâches à exécuter sur un seul noeud si cluster
+  run_once: "{{ cluster }}"
+  block:
+    #### Fichier domains.cfg
+    - name: Vérifier que domain.cfg existe
+      ansible.builtin.stat:
+        path: /etc/pve/domains.cfg
+      register: stat_result
+
+    - name: Création du fichier domains.cfg
+      ansible.builtin.file:
+        state: touch
+        path: /etc/pve/domains.cfg
+        owner: root
+        group: www-data
+        mode: '0640'
+      when: not stat_result.stat.exists
+
+    - name: Vérification de la configuration LDAP
+      ansible.builtin.shell: "pveum realm list --noborder --noheader | grep ldap | grep -i -e exemple -e ipa"
+      changed_when: false
+      ignore_errors: true
+      register: check_ldap_cfg
+
+    - name: Déploiement de la configuration LDAP (fichier temp)
+      ansible.builtin.template:
+        src: domains.cfg
+        dest: /tmp/domains.cfg
+      when: check_ldap_cfg.rc != 0
+
+    - name: Déploiement de la configuration LDAP
+      ansible.builtin.command: cp /tmp/domains.cfg /etc/pve/domains.cfg
+      when: check_ldap_cfg.rc != 0
+
+    - name: Supprimer le fichier temporaire
+      ansible.builtin.file:
+        path: /tmp/domains.cfg
+        state: absent
+      when: check_ldap_cfg.rc != 0
+
+    ### Fichier de mot de passe
+    - name: Mise en place du mot de passe pour l'interconnexion ldap (fichier temp)
+      ansible.builtin.template:
+        src: EXEMPLE.FR.pw
+        dest: /tmp/EXEMPLE.FR.pw
+      when: check_ldap_cfg.rc != 0
+
+    - name: Mise en place du directory realm
+      ansible.builtin.file:
+        path: /etc/pve/priv/realm
+        state: directory
+        owner: root
+        group: www-data
+        mode: '0600'
+      when: check_ldap_cfg.rc != 0
+
+    - name: Mise en place du mot de passe pour l'interconnexion ldap
+      ansible.builtin.command: cp /tmp/EXEMPLE.FR.pw /etc/pve/priv/realm/EXEMPLE.FR.pw
+      when: check_ldap_cfg.rc != 0
+
+    - name: Mise en place des droits du fichier /etc/pve/priv/realm/EXEMPLE.FR.pw
+      ansible.builtin.file:
+        path: /etc/pve/priv/realm/EXEMPLE.FR.pw
+        owner: root
+        group: www-data
+        mode: '0600'
+      when: check_ldap_cfg.rc != 0
+
+    - name: Supprimer le fichier temporaire
+      ansible.builtin.file:
+        path: /tmp/EXEMPLE.FR.pw
+        state: absent
+      when: check_ldap_cfg.rc != 0
+
+    - name: Lancement d'une Première synchro
+      ansible.builtin.command: /usr/sbin/pveum realm sync EXEMPLE.FR
+      when: check_ldap_cfg.rc != 0
+
+    ### Mise en place des roles
+    - name: Vérifier si le role admin est déjà affecté au group access-proxmox-admins
+      ansible.builtin.shell: "pveum acl list --noborder --noheader | grep Administrator | grep access-proxmox-admins"
+      changed_when: false
+      ignore_errors: true
+      register: check_admin_role
+
+    - name: Ajouter le role administrateur au groupe access-proxmox-admins
+      ansible.builtin.shell: pveum acl modify / -group access-proxmox-admins-EXEMPLE.FR -role Administrator
+      when: check_admin_role.rc != 0
+
+  ## Fin des opérations à exécuter sur un seul noeud si cluster
+
+- name: Ensure pveum cron is not in global cron
+  ansible.builtin.cron:
+    name: "sync ldap proxmox"
+    minute: "0"
+    job: "/usr/sbin/pveum realm sync EXEMPLE.FR"
+    state: absent
+
+- name: Mise en place d'un job de synchro des users ldap
+  ansible.builtin.template:
+    src: pveum_sync
+    dest: /etc/cron.d/pveum_sync
+    owner: root
+    group: root
+    mode: "0644"
+

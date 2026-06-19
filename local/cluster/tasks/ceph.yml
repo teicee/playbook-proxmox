@@ -1,0 +1,97 @@
+- name: Récupération de l'IP ceph pub de l'hote en cours
+  ansible.builtin.set_fact:
+    ip_cephpub: "{{ lookup('vars', 'ansible_' + cephpub_interface).ipv4.address }}"
+  changed_when: false
+
+- name: Définition de l'adresse admin de l'hote en cours
+  ansible.builtin.set_fact:
+    ip_admin: "{{ lookup('vars', 'ansible_' + admin_interface).ipv4.address }}"
+
+- name: Installation de Ceph
+  ansible.builtin.apt:
+    name:
+      - ceph
+      - ceph-common
+      - ceph-fuse
+      - ceph-mds
+      - ceph-volume
+      - gdisk
+      - nvme-cli
+    install_recommends: false
+    dpkg_options: force-confnew
+
+- name: Check si Ceph est initialisé
+  ansible.builtin.stat:
+    path: /etc/pve/ceph.conf
+  register: ceph_conf
+
+- name: Initialisation de ceph
+  when: not ceph_conf.stat.exists
+  run_once: true
+  block:
+  - name: Initialisation de Ceph (réseaux)
+    ansible.builtin.shell: "pveceph init --network {{ cephpub_network }}"
+    when: (cephpriv_network is not defined) or (cephpriv_network == '')
+
+  - name: Initialisation de Ceph (réseaux)
+    ansible.builtin.shell: "pveceph init --network {{ cephpub_network }} --cluster-network {{ cephpriv_network }}"
+    when: (cephpriv_network != '')
+
+- name: Création des mgr
+  when: not ceph_conf.stat.exists 
+  ansible.builtin.shell: pveceph mgr create
+
+- name: Création des mon
+  when: not ceph_conf.stat.exists 
+  ansible.builtin.shell: pveceph mon create --mon-address "{{ ip_cephpub }}"
+
+- name: Installation du ceph dashboard
+  ansible.builtin.apt:
+    name:
+      - ceph-mgr-dashboard
+    state: present
+  notify: Activation du module dashboard
+
+- name: Force handlers
+  ansible.builtin.meta: flush_handlers
+
+- name: Génération des clés privées pour la webui de ceph-dash
+  community.crypto.openssl_privatekey:
+    path: /root/dashboard-key.pem
+    state: present
+
+- name: Génération du certificat de l'inteface web du ceph dashboard
+  community.crypto.x509_certificate:
+    path: /root/dashboard-crt.pem
+    privatekey_path: /root/dashboard-key.pem
+    state: present
+    provider: selfsigned
+  notify:
+    - Config IP of dash
+    - Config ceph to use this cert
+    - Config ceph to use this key
+    - Désactivation du module dashboard
+    - Activation du module dashboard
+    - Restart Ceph MGR
+
+- name: Force handlers
+  ansible.builtin.meta: flush_handlers
+
+- name: Créer le fichier de mot de passe du dashboard
+  ansible.builtin.copy:
+    content: "{{ lookup('ansible.builtin.password', '/dev/null', seed=clustername + 'ceph-dash' + pepper_seed_ceph_dash) }}"
+    dest: /root/ceph-dash-root-passwd
+  notify:
+    - Create User ceph-dash
+    - Assign administrator role
+
+- name: Force handlers
+  ansible.builtin.meta: flush_handlers
+
+- name: Installation de git
+  ansible.builtin.apt:
+    name:
+      - git
+    state: present
+
+

@@ -1,0 +1,144 @@
+- name: Suppression de la gestion cloud-init de /etc/hosts
+  ansible.builtin.lineinfile: 
+    dest: /etc/cloud/cloud.cfg
+    state: absent
+    regexp: '.*update_etc_hosts.*'
+
+- name: Vérification de /etc/hosts
+  ansible.builtin.shell: |
+     hostname --ip-address
+  register: ip_host
+  changed_when: (ip_host.stdout == "127.0.0.1") or (ip_host.stdout == "127.0.1.1")
+
+
+- name: Adaptation de /etc/hosts
+  ansible.builtin.template:
+    src: hosts
+    dest: /etc/hosts
+    owner: root
+    group: root
+    mode: '0644'
+  when: (ip_host.stdout == "127.0.0.1") or (ip_host.stdout == "127.0.1.1")
+
+- name: Proxmox est-il déjà installé
+  ansible.builtin.stat:
+    path: /etc/pve
+  register: etc_pve
+
+- name: Installation de proxmox
+  when: not etc_pve.stat.exists
+  block:
+    - name: Installation du kernel de Proxmox
+      ansible.builtin.apt:
+        name: "{{ pve_kernel_package[ansible_distribution_release] }}"
+        state: present
+        update_cache: true
+      notify: Reboot system
+
+    - name: Force handlers
+      ansible.builtin.meta: flush_handlers
+
+    - name: Installation des paquets Proxmox
+      ansible.builtin.apt:
+        update_cache: true
+        name:
+          - proxmox-ve
+          - postfix
+          - open-iscsi
+        state: present
+      notify:
+        - update grub
+        - Reboot system
+
+    - name: Suppression des sources APT de proxmox par defaut
+      ansible.builtin.file:
+        state: absent
+        path: /etc/apt/sources.list.d/pve-enterprise.list
+
+    - name: Suppression du kernel de Debian et d'autres paquets inutiles
+      ansible.builtin.apt:
+        name:
+          - linux-image-amd64
+          - "{{ debian_kernel_package[ansible_distribution_release] }}"
+          - os-prober
+        state: absent
+        update_cache: true
+      notify:
+        - update grub
+        - Reboot system
+
+- name: Force handlers
+  ansible.builtin.meta: flush_handlers
+
+- name: Mise en place du script de suppression de la bannière
+  ansible.builtin.template:
+    src: pve-nosub.sh
+    dest: /opt/pve-nosub.sh
+    mode: '0544'
+    owner: root
+    group: root
+  when: proxmox_licence == "pve-no-subscription"
+  notify: Execute pve-nosub.sh
+
+- name: Mise en place de la cron qui désactive la bannière régulièrement
+  ansible.builtin.cron:
+    name: "Suppression de la bannière no-sub"
+    minute: "0"
+    job: /opt/pve-nosub.sh
+  when: proxmox_licence == "pve-no-subscription"
+
+
+- name: Récupérer la page du serveur web de debian
+  uri:
+    url: "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/"
+    return_content: yes
+  register: response
+
+- name: Extraire les fichiers ISO
+  set_fact:
+    iso_files: "{{ response.content | regex_findall('>([^<]+\\.iso)<') | map('trim') }}"
+
+- name: Filtrer les fichiers ISO commençant par 'debian'
+  set_fact:
+    debian_files: "{{ iso_files | select('search', '^debian-[0-9]') | list }}"
+
+- name: Récupérer l'url du fichier ISO
+  set_fact:
+    url_debian_iso: "{{ item }}"
+  loop: "{{ debian_files | map('regex_replace', '^', 'https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/') | list }}"
+
+- name: Récupérer le nom du fichier ISO
+  set_fact:
+    debian_iso: "{{ item }}"
+  loop: "{{ debian_files | map('regex_replace', '^', '') | list }}"
+
+
+- name: Check iso Debian 12
+  ansible.builtin.stat:
+    path: "/var/lib/vz/template/iso/{{ debian_iso }}"
+  register: debian12_iso
+
+- name: Mise en place d'une ISO debian 12
+  ansible.builtin.get_url:
+    url: "{{ url_debian_iso }}"
+    dest: '/var/lib/vz/template/iso'
+    mode: '0644'
+    owner: root
+    group: root
+  when: not debian12_iso.stat.exists
+
+- name: Mise en place des ISO virtio windows
+  ansible.builtin.get_url:
+    url: 'https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso'
+    dest: '/var/lib/vz/template/iso/virtio-win-10-2016-2019.iso'
+    mode: '0644'
+    owner: root
+    group: root
+
+- name: Mise en place des ISO virtio windows
+  ansible.builtin.get_url:
+    url: 'https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.189-1/virtio-win-0.1.189.iso'
+    dest: '/var/lib/vz/template/iso/virtio-win-older.iso'
+    mode: '0644'
+    owner: root
+    group: root

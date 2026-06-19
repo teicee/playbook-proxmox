@@ -1,0 +1,37 @@
+- name: Config IP of dash
+  ansible.builtin.shell: "ceph config set mgr mgr/dashboard/{{ ansible_hostname }}/server_addr {{ ip_admin }}"
+
+- name: Config ceph to use this cert
+  ansible.builtin.shell: "ceph dashboard set-ssl-certificate -i /root/dashboard-crt.pem"
+
+- name: Config ceph to use this key
+  ansible.builtin.shell: "ceph dashboard set-ssl-certificate-key -i /root/dashboard-key.pem"
+
+- name: Désactivation du module dashboard
+  ansible.builtin.shell: "ceph mgr module disable dashboard"
+
+- name: Activation du module dashboard
+  ansible.builtin.shell: "ceph mgr module enable dashboard"
+
+- name: Restart Ceph MGR
+  ansible.builtin.systemd_service:
+    name: "ceph-mgr@{{ ansible_hostname }}"
+    state: restarted
+
+- name: Create User ceph-dash
+  ansible.builtin.shell: "ceph dashboard ac-user-create root -i /root/ceph-dash-root-passwd administrator"
+  run_once: true
+
+- name: Assign administrator role
+  ansible.builtin.shell: ceph dashboard ac-user-add-roles root administrator
+  run_once: true
+
+- name: Restart Corosync
+  ansible.builtin.systemd_service:
+    name: corosync.service
+    state: restarted
+
+- name: Restart PVE Cluster
+  ansible.builtin.systemd_service:
+    name: pve-cluster.service
+    state: restarted

@@ -1,0 +1,46 @@
+- name: Installation des dépendances
+  ansible.builtin.package:
+    name:
+      - snmp
+  when: ansible_facts['os_family'] == "Debian"
+
+- name: Vérifier que /opt existe
+  ansible.builtin.file:
+    path: /opt
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Déploiement du template check_snmp vers /opt
+  ansible.builtin.template:
+    src: snmp-check-ondul.sh
+    dest: /opt
+    owner: root
+    group: root
+    mode: "0744"
+
+- name: Déploiement du template shutdown vers /opt/shutdown
+  ansible.builtin.template:
+    src: shutdown_generic.sh
+    dest: /opt/shutdown
+    mode: "0744"
+
+- name: Copie du service systemd
+  ansible.builtin.copy:
+    src: systemd/onduleur.{{ item }}
+    dest: /etc/systemd/system/
+    owner: root
+    group: root
+    mode: "0755"
+  with_items:
+    - service
+    - timer
+  notify: Activer timer
+  when: ansible_facts['os_family'] == "Debian"
+
+- name: Crontab sur FreeBSD
+  ansible.builtin.cron:
+    job: "/opt/snmp-check-ondul.sh >> /var/log/onduleur.log"
+    name: "onduleur"
+  when: ansible_facts['os_family'] == "FreeBSD"

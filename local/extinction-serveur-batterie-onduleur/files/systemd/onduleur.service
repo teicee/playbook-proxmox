@@ -1,0 +1,6 @@
+[Unit]
+Description=Check l'etat de l'onduleur (batterie, voltage) et eteint le serveur
+
+[Service]
+Type=oneshot
+ExecStart=/opt/snmp-check-ondul.sh

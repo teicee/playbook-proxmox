@@ -1,0 +1,14 @@
+admin_interface: 'bond2'
+corosync_interface1: 'bond0' # Faire attention que tous les hotes aient le meme nom d'interface corosync
+corosync_interface2: '' # Si non renseigné, utilisera le réseau d'admin en 2e réseau corosync
+install_ceph: true
+cephpub_network: '10.0.0.0/24'
+cephpub_interface: 'eth3'  # Si 2 interface, une seule des 2 suffit
+cephpriv_network: '' # Si non renseigné, utilisera le même que le cephpub
+clustername: "mon-cluster" # Max 15 char
+migration_vm_network: '10.0.0.0/24' # Si non défini, on utilisera le réseau ceph pub
+ceph_version: "quincy"
+proxmox_api_user: "root@pam"                                                                                                                                                                         
+proxmox_api_password: "rootroot"                                                                                                                                                             
+proxmox_api_validate_certs: false                                                                                                                                                                    
+cluster_join_retries: 3 

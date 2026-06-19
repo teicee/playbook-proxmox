@@ -1,0 +1,2 @@
+MAILTO=""
+0 * * * * /usr/sbin/pveum realm sync EXEMPLE.FR

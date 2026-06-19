@@ -1,0 +1,9 @@
+### Dépot Proxmox (pve-enterprise ou pve-no-subscription)
+### {{ managed_warning }}
+
+### Proxmox {{ proxmox_licence }}
+{% if proxmox_licence == "pve-enterprise" and subscription_status.stdout == "active" %}
+deb https://enterprise.proxmox.com/debian/pve {{ ansible_distribution_release }} {{ proxmox_licence }}
+{% else %}
+deb http://download.proxmox.com/debian/pve {{ ansible_distribution_release }} {{ proxmox_licence }}
+{% endif %}

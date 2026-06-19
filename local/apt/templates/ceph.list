@@ -1,0 +1,11 @@
+### Dépot Ceph (enterprise ou subscription)
+### {{ managed_warning }}
+
+### Proxmox {{ proxmox_licence }}
+{% if proxmox_licence == "pve-enterprise" and subscription_status.stdout == "active" %}
+deb https://enterprise.proxmox.com/debian/ceph-{{ ceph_version }} {{ ansible_distribution_release }} enterprise
+{% else %}
+deb http://download.proxmox.com/debian/ceph-{{ ceph_version }} {{ ansible_distribution_release }} no-subscription
+{% endif %}
+
+

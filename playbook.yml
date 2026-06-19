@@ -1,0 +1,26 @@
+### Playbook de configuration de Proxmox pour téïcée
+
+- name: "Playbook installation Proxmox"
+  remote_user: root
+  hosts: all
+  #environment: "{{ proxy_env }}"
+  vars:
+    managed_warning:    "DO NOT EDIT: this file is managed by Ansible, changes will be overwritten (téïcée)"
+    server_type: pve    # Spécifique au role roles/extinction-serveur-batterie-onduleur
+  roles:
+    # On mets les dépots, on fait les mises à jour et on installe des paquets
+    - { role: local/apt }
+
+    # On lance l'installation de Proxmox
+    - { role: local/install-proxmox }
+
+    # On installe quelques utilitaires en plus
+    - { role: local/raid-utils, when: ansible_distribution_release != "trixie" }
+    - { role: local/extinction-serveur-batterie-onduleur, when: "onduleur_list is defined"}
+
+    # Tâches spécifiques au cluster
+    - { role: local/cluster, when: cluster == "true"}
+
+    # Taches spécifiques à teicee
+    - { role: local/ldap, when: "'location_client' not in group_names"}
+    - { role: local/storage, when: "'location_client' not in group_names"}

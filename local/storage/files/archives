@@ -1,0 +1,7 @@
+
+nfs: archives
+	export /mnt/dump
+	path /mnt/pve/archives
+	server 10.10.0.1
+	content backup
+	prune-backups keep-all=1

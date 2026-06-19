@@ -1,0 +1,7 @@
+
+nfs: nas
+	export /mnt/DATA/vzdump
+	path /mnt/pve/nas
+	server 10.10.0.2
+	content vztmpl,backup,iso,images,rootdir
+	options vers=3

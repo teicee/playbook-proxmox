@@ -1,0 +1,5 @@
+MAIN_LDAP_SERVER: ldap3.exemple.fr
+SECOND_LDAP_SERVER: ldap2.exemple.fr
+dc: ville3
+storages:
+  - nas

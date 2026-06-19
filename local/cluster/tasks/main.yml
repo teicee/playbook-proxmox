@@ -1,0 +1,188 @@
+- name: Check si Corosync est déjà configuré
+  ansible.builtin.stat:
+    path: /etc/pve/corosync.conf
+  register: corosync_conf
+
+- name: Vérification de /etc/hosts
+  ansible.builtin.shell: |
+     hostname --ip-address
+  register: ip_host
+  changed_when: (ip_host.stdout == "127.0.0.1") or (ip_host.stdout == "127.0.1.1")
+
+- name: Adaptation de /etc/hosts
+  ansible.builtin.template:
+    src: hosts
+    dest: /etc/hosts
+    owner: root
+    group: root
+    mode: '0644'
+  when: (ip_host.stdout == "127.0.0.1") or (ip_host.stdout == "127.0.1.1")
+
+- name: Exécution des tâches à exécuter sur un seul noeud
+  run_once: true
+  block:
+    - name: Récupération de l'IP corosync du run_once host
+      ansible.builtin.set_fact:
+        ip_corosync1_first_host: "{{ lookup('vars', 'ansible_' + corosync_interface1).ipv4.address }}"
+      changed_when: false
+
+    - name: Définition de la 2e adresse corosync du run_once host
+      ansible.builtin.set_fact:
+        ip_corosync2_first_host: "{{ lookup('vars', 'ansible_' + corosync_interface2).ipv4.address if (corosync_interface2 | default('') != '') else lookup('vars', 'ansible_' + admin_interface).ipv4.address }}"
+      changed_when: false
+
+    - name: Définition de l'IP admin du run_once host (pour API)
+      ansible.builtin.set_fact:
+        ip_admin_first_host: "{{ lookup('vars', 'ansible_' + admin_interface).ipv4.address }}"
+      changed_when: false
+
+    - name: Trouver le hostname du master par son IP
+      ansible.builtin.set_fact:
+        master_hostname: "{{ ansible_hostname }}"
+
+    - name: Création du cluster Proxmox
+      community.proxmox.proxmox_cluster:
+        state: present
+        api_host: "{{ ip_admin_first_host }}"
+        api_user: "{{ proxmox_api_user }}"
+        api_password: "{{ proxmox_api_password }}"
+        cluster_name: "{{ clustername }}"
+        link0: "{{ ip_corosync1_first_host }}"
+        link1: "{{ ip_corosync2_first_host }}"
+        validate_certs: "{{ proxmox_api_validate_certs | default(false) }}"
+      when: not corosync_conf.stat.exists
+
+    - name: Vérifier le statut du cluster
+      ansible.builtin.shell: pvecm status
+      register: cluster_status
+      until: cluster_status.rc == 0
+      retries: 5
+      delay: 5
+      changed_when: false
+
+- name: Récupération de l'IP corosync de l'hote en cours
+  ansible.builtin.set_fact:
+    ip_corosync1: "{{ lookup('vars', 'ansible_' + corosync_interface1).ipv4.address }}"
+  changed_when: false
+
+- name: Définition de la 2e adresse corosync de l'hote en cours
+  ansible.builtin.set_fact:
+    ip_corosync2: "{{ lookup('vars', 'ansible_' + corosync_interface2).ipv4.address if (corosync_interface2 | default('') != '') else lookup('vars', 'ansible_' + admin_interface).ipv4.address }}"
+  changed_when: false
+
+- name: Définition de l'IP admin de l'hote en cours (pour API)
+  ansible.builtin.set_fact:
+    ip_admin_current_host: "{{ lookup('vars', 'ansible_' + admin_interface).ipv4.address }}"
+  changed_when: false
+
+- name: Récupérer les informations du node (incluant certificats)
+  community.proxmox.proxmox_node_info:
+    api_host: "{{ ip_admin_first_host }}"
+    api_user: "{{ proxmox_api_user }}"
+    api_password: "{{ proxmox_api_password }}"
+    validate_certs: false
+  register: node_info  
+
+
+- name: Extraire le fingerprint du node master
+  ansible.builtin.set_fact:
+    cluster_fingerprint: "{{ node_info.proxmox_nodes | selectattr('node', 'equalto', master_hostname) | map(attribute='ssl_fingerprint') | first }}"
+
+- name: Joindre le cluster via API Proxmox
+  throttle: 1
+  block:
+    - name: Joindre le cluster via API Proxmox
+      community.proxmox.proxmox_cluster:
+        state: present
+        api_host: "{{ ip_admin_current_host }}"
+        api_user: "{{ proxmox_api_user }}"
+        api_password: "{{ proxmox_api_password }}"
+        master_api_password: "{{ proxmox_api_password }}"
+        master_ip: "{{ ip_admin_first_host }}"
+        fingerprint: "{{ cluster_fingerprint }}"
+        link0: "{{ ip_corosync1 }}"
+        link1: "{{ ip_corosync2 }}"
+        validate_certs: "{{ proxmox_api_validate_certs | default(false) }}"
+      register: cluster_join_result
+      retries: "{{ cluster_join_retries | default(3) }}"
+      delay: 30
+      until: cluster_join_result is successful
+      when: 
+        - (ip_corosync1 != ip_corosync1_first_host) 
+        - not corosync_conf.stat.exists
+
+    - name: Validation du join au cluster
+      block:
+        - name: Attendre la stabilité du cluster
+          ansible.builtin.wait_for:
+            timeout: 30
+          run_once: true
+          when: ip_corosync1 != ip_corosync1_first_host
+
+        - name: Vérifier le statut du cluster
+          ansible.builtin.shell: pvecm status
+          register: cluster_status
+          until: cluster_status.rc == 0
+          retries: 5
+          delay: 5
+          changed_when: false
+
+        - name: Vérifier que le noeud a rejoins
+          ansible.builtin.shell: pvecm nodes | grep "{{ ansible_hostname }}"
+          register: cluster_node_joined
+          until: cluster_node_joined.rc == 0
+          retries: 5
+          delay: 5
+          changed_when: false
+
+          
+
+        #- name: Valider le nombre de noeuds
+        #  ansible.builtin.shell: pvecm status | grep "Nodes:" | awk '{print $2}'
+        #  register: node_count
+        #  until: node_count.stdout | int == (groups['all'] | length)
+        #  retries: 5
+        #  delay: 10
+        #  run_once: true
+        #  changed_when: false
+      when: not corosync_conf.stat.exists
+  
+  rescue:
+    - name: Nettoyage en cas d'échec de join
+      ansible.builtin.shell: |
+        systemctl stop corosync.service 2>/dev/null || true
+        systemctl stop pve-cluster.service 2>/dev/null || true
+        rm -f /etc/pve/corosync.conf 2>/dev/null || true
+        systemctl start pve-cluster.service 2>/dev/null || true
+        systemctl start corosync.service 2>/dev/null || true
+        sleep 10
+      failed_when: false
+      
+    - name: Notifier l'échec
+      ansible.builtin.fail:
+        msg: |
+          Échec du join au cluster pour {{ inventory_hostname }}.
+          Tâche échouée: {{ ansible_failed_task.name }}
+          Erreur: {{ ansible_failed_result.msg | default('Inconnue') }}
+          Rollback effectué: configuration cluster nettoyée.
+
+- name: Définition du réseau de migration des VMs
+  ansible.builtin.lineinfile:
+    path: /etc/pve/datacenter.cfg
+    regexp: "^migration"
+    line: "migration: secure,network={{ migration_vm_network }}"
+  run_once: true
+  when: migration_vm_network != ''
+
+- name: Définition du réseau de migration des VMs
+  ansible.builtin.lineinfile:
+    path: /etc/pve/datacenter.cfg
+    regexp: "^migration"
+    line: "migration: secure,network={{ cephpub_network }}"
+  run_once: true
+  when: (migration_vm_network is not defined) or (migration_vm_network == '')
+
+- name: Exécution des tâches relatives à Ceph
+  ansible.builtin.include_tasks:
+    file: ceph.yml
+  when: install_ceph

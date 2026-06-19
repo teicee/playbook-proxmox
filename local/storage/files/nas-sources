@@ -1,0 +1,6 @@
+nfs: nas-sources
+	export /mnt/data/pve-iso
+	path /mnt/pve/nas-sources
+	server nas-sources.exemple.fr
+	content iso,vztmpl
+	prune-backups keep-all=1

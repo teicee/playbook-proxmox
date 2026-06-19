@@ -1,0 +1,9 @@
+[Unit]
+Description=Lance périodiquement le check l'etat de l'onduleur
+
+[Timer]
+OnCalendar=*-*-* *:*:00/30
+AccuracySec=10
+
+[Install]
+WantedBy=timers.target

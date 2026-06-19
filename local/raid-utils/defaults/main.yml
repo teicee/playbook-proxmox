@@ -1,0 +1,7 @@
+tic_snmpd_raidhpe_gpg_url:      "https://downloads.linux.hpe.com/SDR/hpePublicKey2048_key1.pub"
+tic_snmpd_raidhpe_gpg_key:      "/usr/share/keyrings/raidtools-hpe.asc"
+tic_snmpd_raidhpe_repourl:      "http://downloads.linux.hpe.com/SDR/repo/mcp"
+
+tic_snmpd_raidlsi_gpg_url:      "https://hwraid.le-vert.net/debian/hwraid.le-vert.net.gpg.key"
+tic_snmpd_raidlsi_gpg_key:      "/usr/share/keyrings/raidtools-lsi.asc"
+tic_snmpd_raidlsi_repourl:      "http://hwraid.le-vert.net/debian"

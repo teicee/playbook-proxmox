@@ -1,0 +1,7 @@
+pve_kernel_package:
+  bullseye: "pve-kernel-5.15"
+  bookworm: "proxmox-kernel-6.5"
+  
+debian_kernel_package:
+  bullseye: "linux-image-5.10*"
+  bookworm: "linux-image*"

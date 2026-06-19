@@ -1,0 +1,61 @@
+- name: "[test] Detect RAID device (MegaRaid, HPACU)"
+  ansible.builtin.shell:
+    cmd:            lspci | grep -i -e "Hewlett.*Smart *Array" -e "megaraid"
+  changed_when:     false
+  failed_when:      false
+  register:         raid_lspci
+
+- name: "[test] Check LSI MegaraidCLI hardware"
+  block:
+    - name: "[repo] FIX compat Debian 12+ (MegaraidCLI repo unavailable)"
+      ansible.builtin.set_fact:
+        repo_release:   "{{ (ansible_distribution_major_version|int > 11) | ternary('bullseye', ansible_distribution_release) }}"
+    - name: "[repo] Add LSI MegaraidCLI GPG key"
+      ansible.builtin.get_url:
+        url:            "{{ tic_snmpd_raidlsi_gpg_url }}"
+        dest:           "{{ tic_snmpd_raidlsi_gpg_key }}"
+        force:          true
+        mode:           '0644'
+      when: ansible_distribution_major_version|int < 13
+    - name: "[repo] Add LSI MegaraidCLI repository"
+      ansible.builtin.apt_repository:
+        repo:           "deb [signed-by={{ tic_snmpd_raidlsi_gpg_key }}] {{ tic_snmpd_raidlsi_repourl }} {{ repo_release }} main"
+        state:          present
+        filename:       "raidtools-lsi"
+        update_cache:   yes
+      when: ansible_distribution_major_version|int < 13
+    - name: "[packages] Install LSI MegaraidCLI tools"
+      ansible.builtin.apt:
+        name:           [ megacli, megaclisas-status ]
+        state:          present
+      when: ansible_distribution_major_version|int < 13
+    - name: "[packages] Install LSI MegaraidCLI tools Debian 13"
+      ansible.builtin.apt:
+        name:           [ megactl ]
+        state:          present
+      when: ansible_distribution_major_version|int > 12
+  become:           yes
+  when:             (ansible_os_family == 'Debian')
+                    and (raid_lspci.stdout is search('megaraid', ignorecase=true, multiline=true))
+
+- name: "[test] Check HP SmartArray hardware"
+  block:
+    - name: "[repo] Add HP SmartArray GPG key"
+      ansible.builtin.get_url:
+        url:            "{{ tic_snmpd_raidhpe_gpg_url }}"
+        dest:           "{{ tic_snmpd_raidhpe_gpg_key }}"
+        force:          true
+        mode:           '0644'
+    - name: "[repo] Add HP SmartArray repository"
+      ansible.builtin.apt_repository:
+        repo:           "deb [signed-by={{ tic_snmpd_raidhpe_gpg_key }}] {{ tic_snmpd_raidhpe_repourl }} {{ ansible_distribution_release }}/current non-free"
+        state:          present
+        filename:       "raidtools-hpe"
+        update_cache:   yes
+    - name: "[packages] Install HP SmartArray tools"
+      ansible.builtin.apt:
+        name:           ssacli           ## since stretch (jessie: hpssacli ; wheezy: hpacucli)
+        state:          present
+  become:           yes
+  when:             (ansible_os_family == 'Debian')
+                    and (raid_lspci.stdout is search('Hewlett.*Smart *Array', ignorecase=true, multiline=true))

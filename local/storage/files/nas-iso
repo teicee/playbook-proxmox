@@ -1,0 +1,6 @@
+nfs: nas-iso
+	export /mnt/data/iso
+	path /mnt/pve/nas-iso
+	server 10.0.0.10
+	content iso,vztmpl
+	prune-backups keep-all=1

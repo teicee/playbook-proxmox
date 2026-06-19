@@ -1,0 +1,6 @@
+- name: Activer timer
+  ansible.builtin.systemd:
+    name: onduleur.timer
+    state: restarted
+    enabled: true
+    daemon_reload: true

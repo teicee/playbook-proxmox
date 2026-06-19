@@ -1,0 +1,26 @@
+- name: "Création des répertoire de montage des storages"
+  ansible.builtin.file:
+    path: "/mnt/pve/{{ item }}"
+    state: directory
+    recurse: true
+    owner: root
+    group: root
+    mode: "0755"
+  with_items: "{{ storages }}"
+  when: storages is defined and storages | string | length > 0
+
+- name: "Add storages NFS"
+  ansible.builtin.blockinfile:
+    path: /etc/pve/storage.cfg
+    block: "{{ lookup('ansible.builtin.file', item) }}"
+    create: true
+    state: present
+    marker: "# {mark} ANSIBLE MANAGED BLOCK {{ item }}"
+    insertafter: EOF
+    owner: root
+    group: www-data
+    mode: "0640"
+  with_items: "{{ storages }}"
+  run_once: "{{ cluster }}"
+  when: storages is defined and storages | string | length > 0
+

@@ -1,0 +1,89 @@
+- name: Suppression des sources APT de proxmox par defaut
+  ansible.builtin.file:
+    state: absent
+    path: /etc/apt/sources.list.d/pve-enterprise.list
+
+- name: Suppression des sources APT de ceph par defaut
+  ansible.builtin.file:
+    state: absent
+    path: /etc/apt/sources.list.d/ceph.list
+
+- name: Suppression des sources APT de ceph par defaut
+  ansible.builtin.file:
+    state: absent
+    path: /etc/apt/sources.list.d/ceph.sources
+
+- name: Suppression des sources APT de proxmox par defaut
+  ansible.builtin.file:
+    state: absent
+    path: /etc/apt/sources.list.d/pve-install-repo.list
+
+- name: Suppression des sources APT de proxmox par defaut
+  ansible.builtin.file:
+    state: absent
+    path: /etc/apt/sources.list.d/pve-enterprise.sources
+
+- name: La souscription est-elle valide ?
+  ansible.builtin.shell: "pvesubscription get | grep status | awk '{print $2}'"
+  register: subscription_status
+  changed_when: false
+
+- name: Mise en place des sources proxmox apt
+  ansible.builtin.template:
+    src: proxmox.list
+    dest: /etc/apt/sources.list.d/proxmox.list
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Mise en place des sources Ceph apt si ceph
+  ansible.builtin.template:
+    src: ceph.list
+    dest: /etc/apt/sources.list.d/pve-ceph.list
+    owner: root
+    group: root
+    mode: '0644'
+  when: install_ceph == true
+
+- name: Récupération des clés APT GPG
+  ansible.builtin.get_url:
+    url: https://enterprise.proxmox.com/debian/proxmox-release-{{ ansible_distribution_release }}.gpg
+    dest: /etc/apt/trusted.gpg.d/proxmox-release-{{ ansible_distribution_release }}.gpg
+    checksum: "{{ apt_gpg_checksum[ansible_distribution_release] }}"
+
+- name: Déploiement de la clé de souscription
+  ansible.builtin.shell: pvesubscription set {{ subscription_key }}
+  when: (proxmox_licence == "pve-enterprise") and (subscription_status.stdout != "active")
+
+- name: Mise à jour du système
+  ansible.builtin.apt:
+    upgrade: dist
+    update_cache: true
+
+- name: Installation de paquets nécessaires
+  ansible.builtin.apt:
+    name:
+      - unattended-upgrades
+      - vim
+      - rsyslog
+      - iperf3
+      - bonnie++
+      - git
+      - pip
+      - ipmitool
+      - htop
+
+- name: Vérification de proxmoxer
+  ansible.builtin.shell: python3 -c "import proxmoxer; print(proxmoxer.__version__)"
+  register: proxmoxer_check
+  changed_when: false
+  failed_when: false
+
+- name: Installation de proxmoxer (version >= 2.3.0 requise pour community.proxmox)
+  ansible.builtin.shell: |
+    {{ ansible_python_interpreter | default('/usr/bin/python3') }} -m pip install --break-system-packages "proxmoxer>=2.3.0"
+  args:
+    creates: /usr/local/lib/python3.*/dist-packages/proxmoxer
+  when: proxmoxer_check.rc != 0
+
+
